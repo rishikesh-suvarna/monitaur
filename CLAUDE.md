@@ -9,10 +9,10 @@ Monitaur is a self-hosted server monitoring tool. Three deployables in one repo,
 | Dir | What | Stack |
 |---|---|---|
 | `agent/` | Binary installed on each monitored host. Collects CPU/mem/disk/net via gopsutil and streams JSON over WebSocket. | Go 1.24, gorilla/websocket, viper |
-| `backend/` | Multi-tenant API, agent WebSocket hub, in-memory metrics (B2), alert rules engine, notification channels, SSE, public status pages. | Go 1.24, Gin, pgx v5 + goose, Postgres (Neon), Firebase Admin |
+| `backend/` | Multi-tenant API, agent WebSocket hub, in-memory metrics (B2), alert rules engine, notification channels, SSE, public status pages. | Go 1.24, Gin, pgx v5 + goose, Postgres 17, Firebase Admin |
 | `frontend/` | Dashboard SPA (the "Monitaur dashboard redesign" canvas). | React 19, TypeScript strict, Vite 7, Tailwind 3, TanStack Query 5, React Router 7, Recharts 3, Headless UI 2, Firebase Auth |
 
-Live deployment: backend runs as a systemd service (`monitaur-backend`) on an Ubuntu VM, frontend is a static build copied to the same VM, DB is Neon serverless Postgres.
+Live deployment: backend runs as a systemd service (`monitaur-backend`) on an Ubuntu VM, frontend is a static build copied to the same VM, DB is a local Postgres 17 database (`monitaur`, 127.0.0.1:5432) on the same VM since 2026-12-25; it moved off Neon after the free compute quota ran out.
 
 ## Data flow
 
@@ -22,7 +22,7 @@ Full contract: `docs/platform-v2.md` (API shapes, package interfaces, schema).
 2. Creating a server returns an `mt_live_...` token once; only its sha256 is stored.
 3. The agent dials `GET /agent/connect` with `Authorization: Bearer <token>` (v1 agents: `?token=`). `ingest.Hub` authenticates from the in-memory `directory` (no DB) and pushes the plan's minimum interval.
 4. Each sample goes to `metrics.Store` (rings + minute/hour rollups in memory) and `alerting.Engine` (rules evaluated server-side). Nothing is written per sample.
-5. Every `metrics.flush_interval` (30 min) the store writes closed rollups in one batch and runs the flush-window hooks (server last_seen batch, incident progress, retention). That is the only periodic DB traffic, so Neon can suspend between flushes.
+5. Every `metrics.flush_interval` (30 min) the store writes closed rollups in one batch and runs the flush-window hooks (server last_seen batch, incident progress, retention). That is the only periodic DB traffic.
 6. Uptime checks (`checks.Scheduler`) probe http/tcp/tls targets from the backend; results stay in memory (24 h), hourly and daily rollups go out in the same flush window. Process lists (F9) live in memory only (`processes.Store`).
 7. Incident transitions write immediately and dispatch to channels (`notify.Dispatcher`), unless a maintenance window covers the server or check: then the incident is stored `silenced` and announced only if it is still firing when the window ends. The browser gets live data over SSE (`GET /api/v1/stream`, fetch-based so it can send the Authorization header); server snapshots every 3 s, incident events as they happen.
 
@@ -106,9 +106,9 @@ Frontend env (validated at startup, see `frontend/README.md`): `VITE_APP_SERVER_
 
 ## Conventions and gotchas
 
-- **The DB is the bottleneck.** Neon free tier suspends compute after 5 min with no queries. Any change that adds per-message or per-request queries keeps it awake and burns CU-hours.
+- **Keep the DB quiet.** Production Postgres shares a small VM (1 CPU, 2 GB) with other apps. Do not add per-message or per-request queries.
 - **Architecture decisions (2026-11-15, `PLAN.md` sections 0, 2.3, 3):**
-  - **B2 write-behind:** metrics are buffered in memory and flushed to Neon every `metrics.flush_interval` (30 min). Never add a DB call on the agent ingest path or on a polled endpoint. Serve from the in-memory store or a cache, and put periodic DB work in the flush window. The backend must stay a single instance.
+  - **B2 write-behind:** metrics are buffered in memory and flushed to Postgres every `metrics.flush_interval` (30 min). Never add a DB call on the agent ingest path or on a polled endpoint. Serve from the in-memory store or a cache, and put periodic DB work in the flush window. The backend must stay a single instance.
   - **Multi-tenant:** tenants are organizations with plans and quotas (`plans` table, 0 = unlimited). Every new table carries `org_id`, and every cross-tenant path gets a test. Agent tokens are stored hashed; never return a stored token.
 - All SQL lives in `backend/store`. New schema goes in a new goose migration under `backend/database/migrations/`; never edit an applied one. Migrations run at startup, so keep them fast (big data moves belong in an app job like `backfillLegacy`).
 - Tenant scoping: look servers up with `directory.OrgServer(orgID, id)` and pass `orgID` into every store method; a miss is a 404, never a 403. The directory must be updated (write-through) after every store write it caches.
