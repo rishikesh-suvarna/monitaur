@@ -63,7 +63,7 @@ func TestChecksCRUDQuotaAndTenancy(t *testing.T) {
 	}
 
 	upd := created[0]
-	upd.Name, upd.Type, upd.Target, upd.Enabled = "api-tls", "tls", "example.com:443", false
+	upd.Name, upd.Type, upd.Target, upd.Enabled = "b-tls", "tls", "example.com:443", false
 	got, err := st.UpdateCheck(c, upd)
 	if err != nil || got.Type != "tls" || got.Enabled || !got.UpdatedAt.After(created[0].UpdatedAt) {
 		t.Fatalf("update = %+v, %v", got, err)
@@ -86,7 +86,7 @@ func TestChecksCRUDQuotaAndTenancy(t *testing.T) {
 	foreign, _ := st.CreateCheck(c, newCheck(otherOrg.ID, "theirs"), 0)
 	updOrg, err := st.UpdateOrg(c, org.ID, store.OrgPatch{StatusPage: &store.StatusPage{Enabled: true,
 		CheckIDs: []int64{created[1].ID, foreign.ID, created[0].ID}}})
-	// "a-web" sorts before "api-tls" (created[0] after its rename).
+	// "a-web" sorts before "b-tls" (created[0] after its rename).
 	if err != nil || !slices.Equal(updOrg.StatusPage.CheckIDs, []int64{created[1].ID, created[0].ID}) {
 		t.Fatalf("status page check ids = %v, %v (sorted by name, foreign dropped)", updOrg.StatusPage.CheckIDs, err)
 	}
