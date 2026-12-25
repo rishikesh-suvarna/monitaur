@@ -1,5 +1,17 @@
 # Deploying platform v2
 
+> **Status (2026-12-25):** steps 0 to 5 are done. #1 to #9 are merged, v2 is live and agent v1.1.0 is released. Hosts still need the agent upgrade in step 5, and step 6 is open.
+>
+> **Production no longer uses Neon.** It runs on a local Postgres 17 database on the VM, so ignore the Neon commands below. Before a risky deploy, take a dump on the VM instead:
+>
+> ```bash
+> cd /tmp && sudo -u postgres pg_dump -Fc monitaur > /root/monitaur-$(date -u +%Y%m%dT%H%M%SZ).dump
+> ```
+>
+> To go back to v1: stop the service, restore the last v1 dump and `config.yaml.v1` from `/root/monitaur-pre-v2/`, then install a v1 binary. Data written since is lost. `monitaur-backend.prev` is now a v2 build, so v1 has to be built from commit `c179163`.
+>
+> The Neon history (2025-12-13 to 2026-12-17) is not imported yet. It needs a script that writes into the v2 schema.
+
 The runbook for shipping the open PRs. Each step needs access only you have (Neon, the VM, AWS SES, GitHub secrets), and merging to `main` deploys to production. Run the steps in order; each one is safe to stop after.
 
 ## 0. Before anything
