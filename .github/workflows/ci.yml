@@ -2,13 +2,16 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches-ignore: [ main ]
+    paths:
+      - 'agent/**'
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/ci.yml'
 
 permissions:
   contents: read
 
-# A newer push to the same branch or PR supersedes the running check.
+# A newer push to the same PR supersedes the running check.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
